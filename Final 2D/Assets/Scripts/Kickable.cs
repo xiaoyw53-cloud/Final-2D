@@ -1,44 +1,59 @@
+using MistyValley;
 using UnityEngine;
 
-// Add an enum to represent an item's rarity.
-
+[RequireComponent(typeof(SpriteRenderer))]
 public class Kickable : MonoBehaviour
 {
-    [SerializeField] private Rigidbody2D _rigidbody;
-    [SerializeField] private GameObject _explosionVfxPrefab;
-    // Add a member variable to represent this item's rarity.
+    private const float FlightTime = .58f;
+    private const float ScatterTime = .27f;
+    private Vector3 _start;
+    private float _elapsed;
+    private int _direction;
+    private bool _flying, _scattered;
+    private SpriteRenderer _sprite;
 
-    private bool _wasKicked;
-    private GameController _gameController;
-
-    // ------------------------------------------------------------------------
-    // You don't need to code in this method :)
-    private void Start ()
+    public void Launch(int direction)
     {
-        _gameController = GameObject.FindFirstObjectByType<GameController>();
+        _sprite = GetComponent<SpriteRenderer>();
+        _start = transform.position;
+        _direction = direction;
+        _elapsed = 0;
+        _flying = true;
+        _scattered = false;
+        _sprite.sortingOrder = 120;
     }
 
-    // ------------------------------------------------------------------------
-    public void Kick(Vector3 force)
+    public void ResetFlight()
     {
-        // Set the 'was kicked' flag.
-
-        // Add the input force to the rigidbody to make the item fly.
-
-        // Let the GameController know this object was kicked.
+        _flying = false;
+        transform.rotation = Quaternion.identity;
+        _sprite = GetComponent<SpriteRenderer>();
+        _sprite.sortingOrder = 10;
+        _sprite.color = Color.white;
     }
 
-    // ------------------------------------------------------------------------
-    private void OnCollisionEnter2D(Collision2D collision)
+    private void Update()
     {
-        // If this object was kicked, explode.
-    }
-
-    // ------------------------------------------------------------------------
-    private void Explode()
-    {
-        // Create the explosion VFX.
-
-        // Destroy this item.
+        if (!_flying) return;
+        _elapsed += Time.deltaTime;
+        float t = Mathf.Min(FlightTime, _elapsed);
+        transform.position = _start + new Vector3(_direction * 5.4f * t, 4.8f * t - 8.8f * t * t, 0);
+        transform.rotation = Quaternion.Euler(0, 0, -_direction * 175 * t);
+        if (t >= ScatterTime)
+        {
+            if (!_scattered)
+            {
+                KickEffect.ScatterLeaves(_sprite, _direction);
+                _scattered = true;
+            }
+            var color = _sprite.color;
+            color.a = (FlightTime - t) / (FlightTime - ScatterTime);
+            _sprite.color = color;
+        }
+        if (_elapsed >= FlightTime)
+        {
+            _flying = false;
+            _sprite.enabled = false;
+        }
     }
 }

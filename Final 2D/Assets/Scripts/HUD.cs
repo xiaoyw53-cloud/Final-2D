@@ -1,42 +1,65 @@
 using System.Collections.Generic;
+using MistyValley;
 using TMPro;
 using UnityEngine;
 
 public class HUD : MonoBehaviour
 {
-    [SerializeField] private Transform _checklistParent;
-    [SerializeField] private ChecklistItemUI _checklistItemPrefab;
-    // Add member variables for all of the Text you'll need to update.
+    [SerializeField] private List<ChecklistItemUI> _rows;
+    [SerializeField] private TMP_Text _timer, _count, _note, _prompt, _stageTitle, _objective;
+    [SerializeField] private GameObject _waitButton;
+    [SerializeField] private TMP_Text _animalTitle, _animalRows;
+    private int _lastSecond;
 
-    private List<ChecklistItemUI> _checklistItems;
-
-    // ------------------------------------------------------------------------
-    public void SetRequiredItems (List<GameObject> items)
+    public void Begin(int day, string title, List<Herb> required, Inventory bag)
     {
-        // For every entry in 'items',
-        //      create a new ChecklistItemUI GameObject.
-        // Set its parent to _checklistParent.
-        // Use the correct method in ChecklistItemUI to setup its required item.
-        
+        _lastSecond = -1;
+        _stageTitle.text = "Day " + day + " / 3   " + title;
+        UpdateChecklist(required, bag);
+        SetWaitVisible(false);
+        SetNote("A/D: move    W: jump    SPACE: kick    E: talk");
+        SetPrompt("");
     }
 
-    // ------------------------------------------------------------------------
-    public void KickedItem(GameObject item)
+    public void UpdateChecklist(List<Herb> required, Inventory bag)
     {
-        // Find the ChecklistItem in _checklistItems whose required item is the
-        //      'item' input for this method.
-        // Tell that item we found it!
+        int checkedCount = 0;
+        for (int i = 0; i < required.Count; i++)
+        {
+            bool done = bag.Contains(required[i].Type);
+            if (done) checkedCount++;
+            _rows[i].Show(required[i], done);
+        }
+        _count.text = "Three-day checklist   " + checkedCount + " / " + required.Count;
     }
 
-    // ------------------------------------------------------------------------
-    public void UpdatePointsText (int commonPoints, int uncommonPoints, int rarePoints)
+    public void UpdateTimerText(float seconds)
     {
-        // Update all of the text.
+        int current = Mathf.Max(0, Mathf.CeilToInt(seconds));
+        if (current == _lastSecond) return;
+        _lastSecond = current;
+        _timer.text = "Time left   " + (current / 60) + ":" + (current % 60).ToString("00");
     }
 
-    // ------------------------------------------------------------------------
-    public void UpdateTimerText (float timeLeft)
+    public void SetWaitVisible(bool visible) => _waitButton.SetActive(visible);
+    public void UpdateWildlife(List<Wildlife> animals)
     {
-        // Update the timer text.
+        int cleared = 0;
+        var lines = new System.Text.StringBuilder();
+        foreach (var animal in animals)
+        {
+            bool gone = animal.State == AnimalState.Cleared;
+            if (gone) cleared++;
+            lines.Append(gone ? "[x] " : "[ ] ").Append(animal.Kind);
+            if (gone) lines.Append(" - off map");
+            else if (animal.State == AnimalState.Chasing) lines.Append(" - following");
+            else if (animal.State == AnimalState.KnockedBack) lines.Append(" - kicked");
+            lines.AppendLine();
+        }
+        _animalTitle.text = "Wildlife   " + cleared + " / " + animals.Count;
+        _animalRows.text = lines.ToString().TrimEnd();
     }
+    public void SetNote(string text) => _note.text = text;
+    public void SetObjective(string text) => _objective.text = text;
+    public void SetPrompt(string text) { if (_prompt.text != text) _prompt.text = text; }
 }

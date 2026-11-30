@@ -1,27 +1,20 @@
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
+using MistyValley;
 
 public class ChecklistItemUI : MonoBehaviour
 {
-    [SerializeField] private Image _itemImage;
-    [SerializeField] private Image _checkImage;
+    [SerializeField] private Image _itemImage, _checkImage;
     [SerializeField] private Sprite _filledCheckSprite;
+    [SerializeField] private TMP_Text _label;
 
-    public GameObject _requiredItem;
-
-    // ------------------------------------------------------------------------
-    public void SetItem (GameObject itemObject)
+    public void Show(Herb herb, bool checkedOff)
     {
-        // Store the required itemObject in _requiredItem.
-
-        // Change our item sprite to the itemObject's SpriteRenderer's sprite.
-
+        _itemImage.sprite = herb.Icon;
+        _itemImage.preserveAspect = true;
+        _label.text = Herb.Label(herb.Type);
+        _checkImage.sprite = _filledCheckSprite;
+        _checkImage.enabled = checkedOff;
     }
-
-    // ------------------------------------------------------------------------
-    public void FoundItem ()
-    {
-        // Change our checkbox sprite to the filled checkbox version.
-    }
-
 }

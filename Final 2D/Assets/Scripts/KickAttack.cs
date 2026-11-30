@@ -2,23 +2,15 @@ using UnityEngine;
 
 public class KickAttack : MonoBehaviour
 {
-    [SerializeField] public float _lifetime = 0.1f;
-    [SerializeField] private Vector3 _kickAmount = Vector3.up;
+    [SerializeField] private float _lifetime = .30f;
+    private float _until;
+    public bool Active => Time.time < _until;
 
-    // Add a member variable to represent the timer.
-
-    // ------------------------------------------------------------------------
-    private void OnEnable()
+    public bool StartKick()
     {
-        // Setup timer
+        if (Active) return false;
+        _until = Time.time + _lifetime;
+        return true;
     }
-
-    // ------------------------------------------------------------------------
-    // Use a built-in Unity method that runs every frame...
-    // Disable this GameObject when time runs out
-
-    // ------------------------------------------------------------------------
-    // Use a built-in Unity collision detection method...
-    // Check if the colliding object has a Kickable component-
-    //      if so, Kick it!
+    public void ResetAttack() => _until = 0;
 }
