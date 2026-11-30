@@ -1,7 +1,8 @@
 # GDIM 31 Final: 2D
 ## Devlogs
 ### Milestone 1
-TODO.
+#### One problem I had was keeping the guide’s clue on the screen while the player explored the map. The first day’s clue tells the player to look for a blue herb at night. I wanted the player to be able to read that clue again after walking away from the guide. I also needed to show short messages like “Press E to talk” and “Night has fallen.” If all of these messages used the same text box, a new message could replace the clue.
+#### I gave the clue its own text field in the HUD class. When the player presses E near the guide, GameController.Talk() sets _hasClue to true and calls RefreshObjective(). That method shows the herb’s name, the clue, and the player’s progress. Short messages use a separate field. Now the player can talk to the guide, walk away, and wait for night while the clue stays visible.
 
 ### Milestone 2
 TODO.
