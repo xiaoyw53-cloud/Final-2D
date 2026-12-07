@@ -1,59 +1,49 @@
 using MistyValley;
 using UnityEngine;
 
+// One instance per kick. The original plant or animal stays available as a spawn for retries.
 [RequireComponent(typeof(SpriteRenderer))]
 public class Kickable : MonoBehaviour
 {
-    private const float FlightTime = .58f;
-    private const float ScatterTime = .27f;
-    private Vector3 _start;
-    private float _elapsed;
-    private int _direction;
-    private bool _flying, _scattered;
-    private SpriteRenderer _sprite;
+    private SpriteRenderer _art;
+    private Vector2 _velocity;
+    public Wildlife Animal { get; private set; }
+    public Bounds Bounds => _art.bounds;
 
-    public void Launch(int direction)
+    public void Launch(SpriteRenderer source, int facing, Wildlife animal)
     {
-        _sprite = GetComponent<SpriteRenderer>();
-        _start = transform.position;
-        _direction = direction;
-        _elapsed = 0;
-        _flying = true;
-        _scattered = false;
-        _sprite.sortingOrder = 120;
+        Animal = animal;
+        transform.position = source.transform.position;
+        _art = GetComponent<SpriteRenderer>();
+        _art.sprite = source.sprite;
+        _art.flipX = source.flipX;
+        _art.sortingLayerID = source.sortingLayerID;
+        _art.sortingOrder = 120;
+        _velocity = new Vector2(facing * (animal ? 7f : 5.4f), 5.1f);
     }
 
-    public void ResetFlight()
+    public bool Advance(float dt, ValleyStage stage)
     {
-        _flying = false;
-        transform.rotation = Quaternion.identity;
-        _sprite = GetComponent<SpriteRenderer>();
-        _sprite.sortingOrder = 10;
-        _sprite.color = Color.white;
+        Vector2 from = transform.position;
+        _velocity.y -= 18f * dt;
+        Vector2 to = from + _velocity * dt;
+
+        // The map uses one-way trail surfaces, the same ones that support the player.
+        bool landed = stage.Land(from, to, out float height);
+        if (landed) to.y = height;
+        bool edge = to.x <= stage.minX || to.x >= stage.maxX;
+        to.x = Mathf.Clamp(to.x, stage.minX, stage.maxX);
+        float water = stage.spawn.y - .25f;
+        bool splashed = to.y <= water;
+        to.y = Mathf.Max(to.y, water);
+        transform.position = to;
+        return landed || edge || splashed;
     }
 
-    private void Update()
+    public void Burst(Sprite[] frames)
     {
-        if (!_flying) return;
-        _elapsed += Time.deltaTime;
-        float t = Mathf.Min(FlightTime, _elapsed);
-        transform.position = _start + new Vector3(_direction * 5.4f * t, 4.8f * t - 8.8f * t * t, 0);
-        transform.rotation = Quaternion.Euler(0, 0, -_direction * 175 * t);
-        if (t >= ScatterTime)
-        {
-            if (!_scattered)
-            {
-                KickEffect.ScatterLeaves(_sprite, _direction);
-                _scattered = true;
-            }
-            var color = _sprite.color;
-            color.a = (FlightTime - t) / (FlightTime - ScatterTime);
-            _sprite.color = color;
-        }
-        if (_elapsed >= FlightTime)
-        {
-            _flying = false;
-            _sprite.enabled = false;
-        }
+        if (Animal) Animal.Clear();
+        KickEffect.Explode(frames, _art);
+        Destroy(gameObject);
     }
 }

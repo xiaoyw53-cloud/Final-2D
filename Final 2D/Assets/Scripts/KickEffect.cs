@@ -9,6 +9,12 @@ namespace MistyValley
         private Sprite[] _frames;
         private SpriteRenderer _renderer;
         private float _startedAt, _framesPerSecond;
+        public const float ExplosionFps = 12f;
+
+        public static void Explode(Sprite[] frames, SpriteRenderer item)
+        {
+            Play(frames, ExplosionFps, item.bounds.center, item, 1);
+        }
 
         public static void ScatterLeaves(SpriteRenderer plant, int facing)
         {

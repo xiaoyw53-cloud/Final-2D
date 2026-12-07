@@ -17,14 +17,24 @@ public class GameController : MonoBehaviour
     [SerializeField] private Camera _camera;
     [SerializeField] private ValleyStage[] _stages;
     [SerializeField] private List<Herb> _requiredHerbs;
+    [SerializeField] private Kickable _kickedItem;
+    [SerializeField] private Sprite[] _explosionFrames;
+    [SerializeField] private AudioClip _musicClip, _explosionClip, _herbImpactClip;
+    private readonly List<Kickable> _flights = new List<Kickable>();
+    private AudioSource _music, _effects;
     private int _index;
     private Phase _phase;
-    private float _remaining, _showKick;
+    private float _remaining, _burstEndsAt, _impactDrop;
     private bool _hasClue, _won;
     private ValleyStage Stage => _stages[_index];
 
     private void Start()
     {
+        _music = gameObject.AddComponent<AudioSource>();
+        _music.clip = _musicClip;
+        _music.loop = true;
+        _music.volume = .22f;
+        _effects = gameObject.AddComponent<AudioSource>();
         _phase = Phase.Intro;
         _player.enabled = false;
         _hud.gameObject.SetActive(false);
@@ -35,6 +45,7 @@ public class GameController : MonoBehaviour
 
     private void PlaceDay()
     {
+        _impactDrop = 0;
         foreach (var plant in _plants) plant.gameObject.SetActive(false);
         _time.BeginDay(Stage);
         foreach (var site in Stage.herbs) site.plant.Place(site.feet);
@@ -48,6 +59,7 @@ public class GameController : MonoBehaviour
 
     public void StartGame()
     {
+        if (!_music.isPlaying) _music.Play();
         _index = 0;
         _bag.Clear();
         BeginSearch();
@@ -55,6 +67,7 @@ public class GameController : MonoBehaviour
 
     private void BeginSearch()
     {
+        _burstEndsAt = 0;
         _bag.NewDay();
         _startGameUI.gameObject.SetActive(false);
         _gameOverUI.gameObject.SetActive(false);
@@ -76,7 +89,7 @@ public class GameController : MonoBehaviour
         float h = Mathf.Min(5.15f, Mathf.Min(bounds.extents.y, bounds.extents.x / aspect));
         _camera.orthographicSize = h;
         float w = aspect * h;
-        Vector2 focus = _player.Feet + Vector2.up * 1.4f;
+        Vector2 focus = _player.Feet + Vector2.up * (1.4f - _impactDrop);
         _camera.transform.position = new Vector3(Mathf.Clamp(focus.x, bounds.min.x+w, bounds.max.x-w),
             Mathf.Clamp(focus.y, bounds.min.y+h, bounds.max.y-h), -10);
     }
@@ -89,19 +102,19 @@ public class GameController : MonoBehaviour
         {
             bool changed = false;
             foreach (var animal in _wildlife)
-                changed |= animal.Tick(Time.deltaTime, _player.Feet, _time.MapBounds);
+                changed |= animal.Tick(Time.deltaTime, _player.Feet);
             if (changed) _hud.UpdateWildlife(_wildlife);
+            AdvanceKicks(Time.deltaTime);
         }
         if (_phase == Phase.ShowingKick)
         {
-            _showKick -= Time.deltaTime;
-            if (_showKick <= 0) ShowResults();
+            if (_flights.Count == 0 && Time.time >= _burstEndsAt) ShowResults();
             return;
         }
         if (_phase != Phase.Searching) return;
         _remaining = Mathf.Max(0, _remaining - Time.deltaTime);
         _hud.UpdateTimerText(_remaining);
-        if (_remaining <= 0) { ShowResults(); return; }
+        if (_remaining <= 0) { EndSearch(); return; }
         if (Stage.target == HerbType.Moondew && !_time.IsNight && Stage.seconds - _remaining >= 18) WaitUntilNight();
         ShowPrompt();
     }
@@ -150,7 +163,7 @@ public class GameController : MonoBehaviour
         foreach (var site in Stage.herbs)
             if (!site.plant.Picked) Consider(site.plant);
         foreach (var animal in _wildlife)
-            if (animal.State != AnimalState.Cleared) Consider(animal);
+            if (animal.CanKick) Consider(animal);
         return chosen;
     }
 
@@ -160,9 +173,10 @@ public class GameController : MonoBehaviour
         Component hit = InKickRange(facing);
         if (hit is Wildlife animal)
         {
+            Launch(animal, facing, animal.Grade);
             animal.Shoo(facing);
             _hud.UpdateWildlife(_wildlife);
-            _hud.SetNote("The " + animal.Kind.ToString().ToLowerInvariant() + " moves back!");
+            _hud.SetNote($"{animal.Kind}  /  {animal.Grade}  +{KickScore.Points((int)animal.Grade)}");
             return;
         }
         if (!(hit is Herb herb)) return;
@@ -171,27 +185,95 @@ public class GameController : MonoBehaviour
             _hud.SetNote("The pale buds will open after sunset.");
             return;
         }
-        herb.Kick(facing);
+        Launch(herb, facing, herb.Grade);
+        KickEffect.ScatterLeaves(herb.GetComponent<SpriteRenderer>(), facing);
+        herb.Collect();
         _bag.Add(herb.Type);
         _hud.UpdateChecklist(_requiredHerbs, _bag);
-        _hud.SetNote(Herb.Label(herb.Type) + (herb.Type == Stage.target ? " found!" : " added to your optional collection."));
+        _hud.SetNote($"{Herb.Label(herb.Type)}  /  {herb.Grade}  +{KickScore.Points((int)herb.Grade)}");
         if (herb.Type == Stage.target)
         {
             _won = true;
-            _phase = Phase.ShowingKick;
-            _showKick = .75f;
-            _player.enabled = false;
-            _hud.SetPrompt("");
-            _hud.SetWaitVisible(false);
+            EndSearch();
         }
         RefreshObjective();
+    }
+
+    private void Launch(Component source, int facing, Rarity grade)
+    {
+        var item = Instantiate(_kickedItem);
+        item.Launch(source.GetComponent<SpriteRenderer>(), facing, source as Wildlife);
+        _flights.Add(item);
+        _bag.RecordKick(grade);
+        _hud.UpdateScore(_bag.Score);
+    }
+
+    private void AdvanceKicks(float dt)
+    {
+        // Short steps prevent fast items from skipping a plant or a narrow ledge.
+        while (dt > 0 && _flights.Count > 0)
+        {
+            float step = Mathf.Min(dt, .016f);
+            dt -= step;
+            for (int i = _flights.Count - 1; i >= 0; i--)
+            {
+                var item = _flights[i];
+                bool hitTerrain = item.Advance(step, Stage);
+                // Keep a goal kicked off a high ledge visible above the bottom HUD.
+                if (_phase == Phase.ShowingKick)
+                    _impactDrop = Mathf.Max(_impactDrop, _player.Feet.y - item.transform.position.y - .6f);
+                if (hitTerrain || HitObject(item.Bounds))
+                {
+                    Burst(i);
+                    continue;
+                }
+                for (int j = i - 1; j >= 0; j--)
+                {
+                    if (!item.Bounds.Intersects(_flights[j].Bounds)) continue;
+                    Burst(i);
+                    Burst(j);
+                    i--;
+                    break;
+                }
+            }
+        }
+    }
+
+    private bool HitObject(Bounds bounds)
+    {
+        foreach (var site in Stage.herbs)
+            if (!site.plant.Picked && bounds.Intersects(site.plant.GetComponent<SpriteRenderer>().bounds))
+                return true;
+        foreach (var animal in _wildlife)
+            if (animal.CanKick && bounds.Intersects(animal.GetComponent<SpriteRenderer>().bounds))
+                return true;
+        return bounds.Intersects(_guide.GetComponent<SpriteRenderer>().bounds);
+    }
+
+    private void Burst(int index)
+    {
+        var item = _flights[index];
+        _flights.RemoveAt(index);
+        AudioClip impactClip = item.Animal ? _explosionClip : _herbImpactClip;
+        item.Burst(_explosionFrames);
+        _effects.PlayOneShot(impactClip, .5f);
+        _burstEndsAt = Time.time + _explosionFrames.Length / KickEffect.ExplosionFps;
+        _hud.UpdateWildlife(_wildlife);
+    }
+
+    private void EndSearch()
+    {
+        _phase = Phase.ShowingKick;
+        _player.enabled = false;
+        _hud.SetPrompt("");
+        _hud.SetWaitVisible(false);
     }
 
     private void ShowPrompt()
     {
         var hit = InKickRange(_player.Facing);
-        if (hit is Herb h) _hud.SetPrompt(h.CanPick(_time.IsNight) ? "SPACE   Kick " + Herb.Label(h.Type) : "Closed buds");
-        else if (hit is Wildlife a) _hud.SetPrompt("SPACE   Shoo " + a.Kind.ToString().ToLowerInvariant());
+        if (hit is Herb h) _hud.SetPrompt(h.CanPick(_time.IsNight) ? $"SPACE   Kick {Herb.Label(h.Type)}   /   {h.Grade} +{(int)h.Grade}" : "Closed buds");
+        else if (hit is Wildlife a) _hud.SetPrompt($"SPACE   Kick {a.Kind}   /   {a.Grade} +{(int)a.Grade}");
         else _hud.SetPrompt(NearGuide() ? "E   Talk to guide" : "");
     }
 

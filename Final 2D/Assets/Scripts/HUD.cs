@@ -9,6 +9,7 @@ public class HUD : MonoBehaviour
     [SerializeField] private TMP_Text _timer, _count, _note, _prompt, _stageTitle, _objective;
     [SerializeField] private GameObject _waitButton;
     [SerializeField] private TMP_Text _animalTitle, _animalRows;
+    [SerializeField] private TMP_Text _common, _uncommon, _rare, _points;
     private int _lastSecond;
 
     public void Begin(int day, string title, List<Herb> required, Inventory bag)
@@ -16,9 +17,18 @@ public class HUD : MonoBehaviour
         _lastSecond = -1;
         _stageTitle.text = "Day " + day + " / 3   " + title;
         UpdateChecklist(required, bag);
+        UpdateScore(bag.Score);
         SetWaitVisible(false);
         SetNote("A/D: move    W: jump    SPACE: kick    E: talk");
         SetPrompt("");
+    }
+
+    public void UpdateScore(KickScore score)
+    {
+        _common.text = $"Common  {KickScore.Points(score.Common)}";
+        _uncommon.text = $"Uncommon  {KickScore.Points(score.Uncommon * (int)Rarity.Uncommon)}";
+        _rare.text = $"Rare  {KickScore.Points(score.Rare * (int)Rarity.Rare)}";
+        _points.text = $"Total  {KickScore.Points(score.Total)}";
     }
 
     public void UpdateChecklist(List<Herb> required, Inventory bag)
@@ -51,7 +61,7 @@ public class HUD : MonoBehaviour
             bool gone = animal.State == AnimalState.Cleared;
             if (gone) cleared++;
             lines.Append(gone ? "[x] " : "[ ] ").Append(animal.Kind);
-            if (gone) lines.Append(" - off map");
+            if (gone) lines.Append(" - cleared");
             else if (animal.State == AnimalState.Chasing) lines.Append(" - following");
             else if (animal.State == AnimalState.KnockedBack) lines.Append(" - kicked");
             lines.AppendLine();
